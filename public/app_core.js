@@ -93,7 +93,7 @@ function openPage(id) {
         </div>
     `;
     
-    document.getElementById('pointsDisplay').innerHTML = m.points.map(p => generateCard(p)).join('');
+    const pdEl = document.getElementById('pointsDisplay'); if (pdEl) { pdEl.style.display = 'grid'; pdEl.innerHTML = m.points.map(p => generateCard(p)).join(''); }
     
     setTimeout(() => {
         if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);

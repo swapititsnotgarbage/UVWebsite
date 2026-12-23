@@ -428,6 +428,12 @@
     }
 
     function saveCurrentScroll(force) {
+        // איפוס המפה והחזרת תצוגת הכרטיסיות (כמו ב-saveCurrentScroll המקורי של app_core.js)
+        const mapArea = document.getElementById('interactive-map-area');
+        const pointsDisplay = document.getElementById('pointsDisplay');
+        if (mapArea) mapArea.style.display = 'none';
+        if (pointsDisplay) pointsDisplay.style.display = 'grid';
+        if (typeof removeCoordinateTracker === 'function') removeCoordinateTracker();
         if (saveDebounceTimer) { clearTimeout(saveDebounceTimer); saveDebounceTimer = null; }
         const prevView = getViewKey();
         if (isRestoring) {
