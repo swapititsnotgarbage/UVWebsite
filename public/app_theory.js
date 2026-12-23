@@ -41,7 +41,7 @@ function openPathologies() {
         showElement(firstElementKey, document.querySelector('.element-tab.active-tab'));
     }
     
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -158,7 +158,7 @@ function openFundamentals() {
         ${cardsHTML}
     `;
 
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -190,7 +190,7 @@ function openArticle(articleId) {
         </div>
     `;
     
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -379,7 +379,7 @@ function openAllNatures(targetId = null) {
         if (el) el.scrollIntoView({ behavior: 'smooth' });
     } else {
         setTimeout(() => {
-            window.scrollTo({ top: scrollPositions['nature'] || 0, behavior: 'instant' });
+            if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
         }, 10);
     }
 

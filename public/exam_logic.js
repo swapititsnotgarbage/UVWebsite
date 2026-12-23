@@ -7,7 +7,7 @@ window.lastExamMistake = null;
 
 // הפונקציה שפותחת את מסך ההגדרות (מקושרת לכפתור בתפריט ב-index.html)
 window.openTheoreticalExamSetup = function() {
-    window.currentView = 'exam_setup';
+    currentView = 'exam_setup';
     
     // הסתרת אלמנטים אחרים
     const mapArea = document.getElementById('interactive-map-area');
@@ -68,7 +68,7 @@ window.openTheoreticalExamSetup = function() {
             </div>
         </div>
     `;
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     
     // סגירת סיידבר במובייל
     if (window.innerWidth <= 1100) {
@@ -172,7 +172,7 @@ window.renderExamQuestion = function() {
                 </div>
             </div>
         `;
-        window.scrollTo(0, 0);
+        if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
         return;
     }
 
@@ -246,7 +246,7 @@ window.renderExamQuestion = function() {
         </div>
     `;
     container.innerHTML = html;
-    window.scrollTo(0, 0);
+    if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
 };
 
 window.checkExamAnswer = function(selectedIndex, correctIndex, btnElement) {

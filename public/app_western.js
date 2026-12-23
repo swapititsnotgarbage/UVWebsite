@@ -41,7 +41,7 @@ function openWesternIndex() {
         ${cardsHTML}
     `;
 
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -189,7 +189,7 @@ function openWesternArticle(articleId) {
         </div>
     `;
     
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 

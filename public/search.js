@@ -291,7 +291,7 @@ function filterBy(term) {
     }
 
     document.getElementById('pointsDisplay').innerHTML = res.map(p => generateCard(p, true)).join('');
-    window.scrollTo(0, 0);
+    if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
     updateSearchStudyTools(res.length > 0);
 }
 
@@ -663,7 +663,7 @@ function handleComparisonSearch(leftRaw, rightRaw) {
     `;
     document.getElementById('pointsDisplay').innerHTML = '';
     updateSearchStudyTools(false);
-    window.scrollTo(0, 0);
+    if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
 }
 
 // --- מנוע החיפוש הראשי ---
@@ -942,7 +942,7 @@ function executeSmartSearch(rawQuery) {
 
     document.getElementById('content-area').innerHTML = html;
     document.getElementById('pointsDisplay').innerHTML = '';
-    window.scrollTo(0, 0);
+    if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
     updateSearchStudyTools(pointResults.length > 0);
 }
 

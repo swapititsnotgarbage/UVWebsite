@@ -51,7 +51,7 @@ function openHerbsIndex() {
         ${cardsHTML}
     `;
 
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -168,6 +168,6 @@ function openHerbsCategory(categoryKey) {
         ${herbsCardsHTML}
     `;
 
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }

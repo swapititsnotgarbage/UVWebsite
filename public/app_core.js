@@ -96,7 +96,7 @@ function openPage(id) {
     document.getElementById('pointsDisplay').innerHTML = m.points.map(p => generateCard(p)).join('');
     
     setTimeout(() => {
-        window.scrollTo({ top: scrollPositions[id] || 0, behavior: 'instant' });
+        if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     }, 10);
 
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();

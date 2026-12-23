@@ -196,7 +196,7 @@ function openClinicRoom() {
     if (btn) btn.classList.add('active-menu');
 
     renderClinicLobby();
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
 }
 
@@ -283,7 +283,7 @@ function openClinicCase(caseId) {
     activeClinicCaseId = caseId;
     clinicStepAnswers = {};
     renderActiveClinicCase(c);
-    window.scrollTo(0, 0);
+    if (typeof forceScrollTop === 'function') forceScrollTop(); else window.scrollTo(0, 0);
 }
 
 function toggleClinicHint() {

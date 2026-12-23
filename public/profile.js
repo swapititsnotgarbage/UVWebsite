@@ -65,7 +65,7 @@ function openProfile() {
 
     profileHtml += `</div>`;
     document.getElementById('content-area').innerHTML = profileHtml;
-    window.scrollTo(0, 0);
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll(); else window.scrollTo(0, 0);
 
     if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
     if (window.innerWidth <= 1100) document.body.classList.add('sidebar-closed');

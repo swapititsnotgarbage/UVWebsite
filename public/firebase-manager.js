@@ -184,7 +184,7 @@ window.toggleFavorite = async function(itemId, itemTitle, itemType, btnElement) 
             btnElement.style.color = "#f1c40f";
         }
 
-        if (window.currentView === 'profile' && window.loadUserProfileData) {
+        if (currentView === 'profile' && window.loadUserProfileData) {
             setTimeout(window.loadUserProfileData, 400); 
         }
     } catch (e) {
