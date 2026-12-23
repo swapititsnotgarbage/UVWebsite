@@ -206,6 +206,10 @@ function startWesternQuiz() {
         alert("מאגר השאלות לא נטען. נסה לרענן את העמוד.");
         return;
     }
+    if (typeof saveCurrentScroll === 'function') saveCurrentScroll();
+    currentView = 'western_quiz';
+    if (typeof forceScrollTop === 'function') forceScrollTop();
+
     
     // משיכת 10 שאלות אקראיות מתוך המאגר של המערבית
     const shuffled = [...westernExamBank].sort(() => 0.5 - Math.random());

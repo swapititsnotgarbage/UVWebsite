@@ -111,7 +111,7 @@
     }
 
     function isReadingCardView(key) {
-        if (!key || /_index$/.test(key)) return false;
+        if (!key || /(_index|_quiz)$/.test(key)) return false;
         return /^(book_maciocia_|book_deadman_|herbs_|western_|pathology_western_|article_)/.test(key);
     }
 
@@ -666,4 +666,146 @@
     window.resetViewScroll = resetViewScroll;
     window.clearAllSavedScrolls = clearAllSavedScrolls;
     window.getViewReadingProgress = getViewReadingProgress;
+})();
+
+// ==========================================
+// === תגיות התקדמות קריאה אוטומטיות על כרטיסיות האינדקס ===
+// ==========================================
+(function () {
+    if (window.__uvCardBadgesInit) return;
+    window.__uvCardBadgesInit = true;
+
+    const CARD_PATTERNS = [
+        { re: /openMaciociaChapter\(\s*['"]([^'"]+)['"]\s*\)/, prefix: 'book_maciocia_' },
+        { re: /openDeadmanChapter\(\s*['"]([^'"]+)['"]\s*\)/, prefix: 'book_deadman_' },
+        { re: /openHerbsCategory\(\s*['"]([^'"]+)['"]\s*\)/, prefix: 'herbs_' },
+        { re: /openWesternArticle\(\s*['"]([^'"]+)['"]\s*\)/, prefix: 'western_' },
+        { re: /openPathologyWesternArticle\(\s*['"]([^'"]+)['"]\s*\)/, prefix: 'pathology_western_' }
+    ];
+
+    function injectCardBadgeStyles() {
+        if (document.getElementById('uv-card-progress-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'uv-card-progress-styles';
+        style.textContent = `
+            .uv-card-progress-wrap {
+                margin-top: 12px;
+                padding-top: 8px;
+                border-top: 1px solid rgba(127, 140, 141, 0.2);
+            }
+            .uv-card-progress-label {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                font-size: 0.78rem;
+                font-weight: 600;
+                color: #d35400;
+                margin-bottom: 5px;
+            }
+            .uv-card-progress-wrap.done .uv-card-progress-label {
+                color: #16a085;
+            }
+            body.dark-mode .uv-card-progress-label {
+                color: #f39c12;
+            }
+            body.dark-mode .uv-card-progress-wrap.done .uv-card-progress-label {
+                color: #2ecc71;
+            }
+            .uv-card-progress-track {
+                width: 100%;
+                height: 5px;
+                border-radius: 999px;
+                background: rgba(127, 140, 141, 0.22);
+                overflow: hidden;
+            }
+            .uv-card-progress-fill {
+                height: 100%;
+                border-radius: 999px;
+                background: linear-gradient(90deg, #f39c12, #e67e22);
+                transition: width 0.25s ease;
+            }
+            .uv-card-progress-wrap.done .uv-card-progress-fill {
+                background: linear-gradient(90deg, #16a085, #2ecc71);
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function mapOnclickToViewKey(onclickAttr) {
+        if (!onclickAttr) return null;
+        for (let i = 0; i < CARD_PATTERNS.length; i++) {
+            const m = onclickAttr.match(CARD_PATTERNS[i].re);
+            if (m && m[1]) return CARD_PATTERNS[i].prefix + m[1];
+        }
+        return null;
+    }
+
+    let rafPending = false;
+    function annotateTopicCards() {
+        rafPending = false;
+        if (typeof window.getViewReadingProgress !== 'function') return;
+
+        const cards = document.querySelectorAll('#content-area .topic-card[onclick]');
+        if (!cards.length) return;
+
+        injectCardBadgeStyles();
+
+        cards.forEach(card => {
+            const viewKey = mapOnclickToViewKey(card.getAttribute('onclick'));
+            if (!viewKey) return;
+
+            const prog = window.getViewReadingProgress(viewKey);
+            const existing = card.querySelector('.uv-card-progress-wrap');
+
+            if (!prog || prog.y < 80 || prog.pct <= 0) {
+                if (existing) existing.remove();
+                return;
+            }
+
+            const pct = Math.min(100, Math.max(1, prog.pct));
+            const isDone = pct >= 95;
+            const fillWidth = isDone ? 100 : pct;
+            const stateKey = isDone ? 'done' : String(pct);
+
+            if (existing && existing.getAttribute('data-uv-state') === stateKey) return;
+
+            const labelText = isDone ? '\u2705 הושלם' : '\uD83D\uDCCD המשך קריאה';
+            const wrap = existing || document.createElement('div');
+            wrap.className = 'uv-card-progress-wrap' + (isDone ? ' done' : '');
+            wrap.setAttribute('data-uv-state', stateKey);
+            wrap.innerHTML =
+                '<div class="uv-card-progress-label">' +
+                    '<span>' + labelText + '</span>' +
+                    '<span>' + fillWidth + '%</span>' +
+                '</div>' +
+                '<div class="uv-card-progress-track">' +
+                    '<div class="uv-card-progress-fill" style="width:' + fillWidth + '%;"></div>' +
+                '</div>';
+
+            if (!existing) {
+                const host = card.querySelector('.topic-card-content') || card;
+                host.appendChild(wrap);
+            }
+        });
+    }
+
+    function scheduleAnnotate() {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(annotateTopicCards);
+    }
+
+    function initCardBadges() {
+        const contentArea = document.getElementById('content-area');
+        if (!contentArea) return;
+        const observer = new MutationObserver(scheduleAnnotate);
+        observer.observe(contentArea, { childList: true, subtree: true });
+        scheduleAnnotate();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCardBadges);
+    } else {
+        initCardBadges();
+    }
 })();
