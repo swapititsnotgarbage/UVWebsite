@@ -51,8 +51,8 @@ function openMaciociaIndex() {
         ${cardsHTML}
     `;
 
-    window.scrollTo(0, 0);
-    if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
+    if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll();
+    else window.scrollTo(0, 0);
 }
 
 function openMaciociaChapter(chapterId) {
@@ -93,6 +93,6 @@ function openMaciociaChapter(chapterId) {
         </div>
     `;
 
-    window.scrollTo(0, 0);
-    if (typeof updateStudyToolsVisibility === 'function') updateStudyToolsVisibility();
+   if (typeof restoreCurrentScroll === 'function') restoreCurrentScroll();
+    else window.scrollTo(0, 0);
 }
