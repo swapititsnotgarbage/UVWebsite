@@ -1,17 +1,19 @@
 // ==========================================
-// === קובץ scroll_manager.js ===
-// שמירה ושחזור גלילה (Scroll Position) בכל הדפים ב-UV Website
+// === קובץ scroll_manager.js (v2) ===
+// שמירת מיקום קריאה קבועה (localStorage) לכל כרטיסייה/פרק/דף ב-UV Website
+// כוללת עוגן לפי כותרת/אחוז קריאה, פס התקדמות והודעת "המשך קריאה"
 // ==========================================
 
 (function () {
-    if (window.__uvScrollManagerInit) return;
-    window.__uvScrollManagerInit = true;
+    if (window.__uvScrollManagerV2Init) return;
+    window.__uvScrollManagerV2Init = true;
 
-    // אם תרצה שהמיקום יישמר גם אחרי סגירת הדפדפן, החלף sessionStorage ב-localStorage
-    const STORAGE = window.sessionStorage;
-    const STORAGE_KEY = 'uv_scroll_positions_v1';
+    const STORAGE = getSafeStorage();
+    const STORAGE_KEY = 'uv_scroll_positions_v2';
+    const LEGACY_KEY = 'uv_scroll_positions_v1';
+    const ANCHOR_SELECTOR = '#content-area h1, #content-area h2, #content-area h3, #content-area h4, #content-area .herb-card, #content-area .point-card, #pointsDisplay .card';
 
-    let scrollMap = loadMap();
+    let scrollMap = loadAndMigrateMap();
     let lastObservedView = null;
     let lockedView = null;
     let lockedUntil = 0;
@@ -19,25 +21,83 @@
     let activeRestoreCleanup = null;
     let isRestoring = false;
     let saveDebounceTimer = null;
+    let toastHideTimer = null;
 
     if ('scrollRestoration' in history) {
         history.scrollRestoration = 'manual';
     }
 
-    function loadMap() {
+    function getSafeStorage() {
         try {
-            const raw = STORAGE.getItem(STORAGE_KEY);
-            return raw ? JSON.parse(raw) : {};
+            const testKey = '__uv_storage_test__';
+            window.localStorage.setItem(testKey, '1');
+            window.localStorage.removeItem(testKey);
+            return window.localStorage;
         } catch (e) {
-            return {};
+            return window.sessionStorage;
         }
+    }
+
+    function normalizeEntry(val) {
+        if (typeof val === 'number' && isFinite(val)) {
+            return {
+                y: Math.max(0, Math.round(val)),
+                pct: 0,
+                width: window.innerWidth || 0,
+                anchorText: '',
+                anchorOffset: 0,
+                ts: 0
+            };
+        }
+        if (val && typeof val === 'object') {
+            return {
+                y: Math.max(0, Math.round(Number(val.y) || 0)),
+                pct: Math.min(1, Math.max(0, Number(val.pct) || 0)),
+                width: Number(val.width) || 0,
+                anchorText: typeof val.anchorText === 'string' ? val.anchorText : '',
+                anchorOffset: Number(val.anchorOffset) || 0,
+                ts: Number(val.ts) || 0
+            };
+        }
+        return null;
+    }
+
+    function loadAndMigrateMap() {
+        const result = {};
+        try {
+            const rawV2 = STORAGE.getItem(STORAGE_KEY);
+            if (rawV2) {
+                const parsed = JSON.parse(rawV2);
+                Object.keys(parsed || {}).forEach(k => {
+                    const entry = normalizeEntry(parsed[k]);
+                    if (entry) result[k] = entry;
+                });
+            }
+        } catch (e) {}
+
+        // העברת מיקומים ישנים מ-sessionStorage / localStorage (v1) אם קיימים
+        [window.sessionStorage, window.localStorage].forEach(store => {
+            try {
+                const rawOld = store && store.getItem(LEGACY_KEY);
+                if (!rawOld) return;
+                const parsed = JSON.parse(rawOld);
+                Object.keys(parsed || {}).forEach(k => {
+                    if (!result[k]) {
+                        const entry = normalizeEntry(parsed[k]);
+                        if (entry) result[k] = entry;
+                    }
+                });
+            } catch (e) {}
+        });
+
+        return result;
     }
 
     function persistMap() {
         try {
             STORAGE.setItem(STORAGE_KEY, JSON.stringify(scrollMap));
         } catch (e) {
-            // התעלמות משגיאות מכסה או חסימת אחסון בדפדפן
+            // התעלמות מחסימת אחסון או חריגה ממכסה
         }
     }
 
@@ -48,6 +108,11 @@
             }
         } catch (e) {}
         return 'home';
+    }
+
+    function isReadingCardView(key) {
+        if (!key || /_index$/.test(key)) return false;
+        return /^(book_maciocia_|book_deadman_|herbs_|western_|pathology_western_|article_)/.test(key);
     }
 
     function isElementScrollable(el) {
@@ -63,6 +128,11 @@
         const contentEl = document.getElementById('content-area');
         if (isElementScrollable(contentEl)) return contentEl;
         return window;
+    }
+
+    function getContainerTop(target) {
+        if (!target || target === window) return 0;
+        return target.getBoundingClientRect().top;
     }
 
     function getScrollTop(target) {
@@ -86,10 +156,77 @@
     function setScrollTop(target, y) {
         const safeY = Math.max(0, Math.round(y));
         if (!target || target === window) {
-            window.scrollTo({ top: safeY, left: 0, behavior: 'auto' });
+            try {
+                window.scrollTo({ top: safeY, left: 0, behavior: 'instant' });
+            } catch (e) {
+                window.scrollTo(0, safeY);
+            }
         } else {
             target.scrollTop = safeY;
         }
+    }
+
+    function normalizeText(str) {
+        return (str || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+    }
+
+    function findBestAnchor(container) {
+        const nodes = document.querySelectorAll(ANCHOR_SELECTOR);
+        if (!nodes.length) return { anchorText: '', anchorOffset: 0 };
+
+        const containerTop = getContainerTop(container);
+        let bestEl = null;
+        let bestTop = -Infinity;
+
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (!el.offsetParent && el.getClientRects().length === 0) continue;
+            const topInView = el.getBoundingClientRect().top - containerTop;
+            if (topInView <= 90 && topInView > bestTop) {
+                const txt = normalizeText(el.textContent);
+                if (txt.length >= 2) {
+                    bestTop = topInView;
+                    bestEl = el;
+                }
+            }
+        }
+
+        if (!bestEl) return { anchorText: '', anchorOffset: 0 };
+        return {
+            anchorText: normalizeText(bestEl.textContent),
+            anchorOffset: Math.round(bestTop)
+        };
+    }
+
+    function resolveTargetY(container, saved) {
+        if (!saved || saved.y <= 0) return 0;
+        const maxY = getMaxScrollTop(container);
+        const currentWidth = window.innerWidth || 0;
+
+        // באותו גודל מסך בקירוב – משתמשים במיקום הפיקסלי המדויק
+        if (!saved.width || Math.abs(currentWidth - saved.width) <= 100) {
+            return saved.y;
+        }
+
+        // במעבר בין דסקטופ למובייל – מנסים ליישר לפי כותרת/כרטיסייה עוגן, ואז לפי אחוז
+        if (saved.anchorText) {
+            const nodes = document.querySelectorAll(ANCHOR_SELECTOR);
+            const containerTop = getContainerTop(container);
+            const currentScroll = getScrollTop(container);
+            for (let i = 0; i < nodes.length; i++) {
+                const el = nodes[i];
+                if (normalizeText(el.textContent) === saved.anchorText) {
+                    const elTopInContainer = (el.getBoundingClientRect().top - containerTop) + currentScroll;
+                    return Math.max(0, Math.round(elTopInContainer - (saved.anchorOffset || 0)));
+                }
+            }
+        }
+
+        if (saved.pct > 0 && maxY > 0) {
+            return Math.round(saved.pct * maxY);
+        }
+
+        return saved.y;
     }
 
     function hasPendingImages() {
@@ -98,6 +235,153 @@
             if (!imgs[i].complete) return true;
         }
         return false;
+    }
+
+    function injectReadingUiStyles() {
+        if (document.getElementById('uv-scroll-ui-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'uv-scroll-ui-styles';
+        style.textContent = `
+            #uv-read-progress-bar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                height: 3px;
+                z-index: 9998;
+                pointer-events: none;
+                background: transparent;
+                opacity: 0;
+                transition: opacity 0.2s ease;
+            }
+            #uv-read-progress-bar.visible { opacity: 1; }
+            #uv-read-progress-fill {
+                height: 100%;
+                width: 0%;
+                background: linear-gradient(90deg, #f39c12, #e74c3c);
+                margin-right: 0;
+                margin-left: auto;
+                transition: width 0.1s linear;
+            }
+            #uv-resume-toast {
+                position: fixed;
+                bottom: 22px;
+                left: 22px;
+                z-index: 9999;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 10px 14px;
+                border-radius: 12px;
+                background: rgba(30, 41, 59, 0.94);
+                color: #f8fafc;
+                font-size: 0.9rem;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+                backdrop-filter: blur(6px);
+                direction: rtl;
+                max-width: calc(100vw - 44px);
+            }
+            body.dark-mode #uv-resume-toast {
+                background: rgba(15, 23, 42, 0.96);
+                border: 1px solid rgba(255, 255, 255, 0.14);
+            }
+            #uv-resume-toast button.uv-toast-restart {
+                background: rgba(255, 255, 255, 0.16);
+                color: #fff;
+                border: none;
+                border-radius: 8px;
+                padding: 5px 10px;
+                font-size: 0.82rem;
+                font-weight: 600;
+                cursor: pointer;
+                font-family: inherit;
+                white-space: nowrap;
+            }
+            #uv-resume-toast button.uv-toast-restart:hover {
+                background: rgba(255, 255, 255, 0.28);
+            }
+            #uv-resume-toast button.uv-toast-close {
+                background: transparent;
+                color: #cbd5e1;
+                border: none;
+                cursor: pointer;
+                font-size: 1rem;
+                line-height: 1;
+                padding: 2px 4px;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function updateProgressBar(containerOpt, viewKeyOpt) {
+        injectReadingUiStyles();
+        let bar = document.getElementById('uv-read-progress-bar');
+        if (!bar && document.body) {
+            bar = document.createElement('div');
+            bar.id = 'uv-read-progress-bar';
+            bar.innerHTML = '<div id="uv-read-progress-fill"></div>';
+            document.body.appendChild(bar);
+        }
+        if (!bar) return;
+
+        const viewKey = viewKeyOpt || getViewKey();
+        const container = containerOpt || getScrollContainer();
+        const maxY = getMaxScrollTop(container);
+
+        if (!isReadingCardView(viewKey) || maxY < 120) {
+            bar.classList.remove('visible');
+            return;
+        }
+
+        const pct = Math.min(100, Math.max(0, Math.round((getScrollTop(container) / maxY) * 100)));
+        const fill = document.getElementById('uv-read-progress-fill');
+        if (fill) fill.style.width = pct + '%';
+        bar.classList.add('visible');
+    }
+
+    function hideResumeToast() {
+        if (toastHideTimer) {
+            clearTimeout(toastHideTimer);
+            toastHideTimer = null;
+        }
+        const existing = document.getElementById('uv-resume-toast');
+        if (existing) existing.remove();
+    }
+
+    function showResumeToast(viewKey, saved, container) {
+        if (!isReadingCardView(viewKey) || !saved || saved.y < 120 || !document.body) {
+            hideResumeToast();
+            return;
+        }
+
+        injectReadingUiStyles();
+        hideResumeToast();
+
+        const maxY = getMaxScrollTop(container);
+        const pctNum = saved.pct > 0
+            ? Math.round(saved.pct * 100)
+            : (maxY > 0 ? Math.round(Math.min(1, saved.y / maxY) * 100) : 0);
+        const label = pctNum > 0
+            ? `ממשיכים מהמקום שבו עצרת (${pctNum}%)`
+            : 'ממשיכים מהמקום שבו עצרת';
+
+        const toast = document.createElement('div');
+        toast.id = 'uv-resume-toast';
+        toast.innerHTML = `
+            <span>📍 ${label}</span>
+            <button type="button" class="uv-toast-restart">התחל מההתחלה</button>
+            <button type="button" class="uv-toast-close" aria-label="סגור">✕</button>
+        `;
+
+        toast.querySelector('.uv-toast-restart').addEventListener('click', function () {
+            forceScrollTop();
+        });
+        toast.querySelector('.uv-toast-close').addEventListener('click', function () {
+            hideResumeToast();
+        });
+
+        document.body.appendChild(toast);
+        toastHideTimer = setTimeout(hideResumeToast, 5500);
     }
 
     function cancelActiveRestore() {
@@ -119,14 +403,28 @@
         const container = getScrollContainer();
         const y = Math.round(getScrollTop(container));
         const maxScroll = getMaxScrollTop(container);
+        const prevEntry = scrollMap[viewKey];
 
         // הגנה מפני דריסה ל-0 בזמן ניקוי DOM רגעי
-        if (!force && y === 0 && maxScroll < 50 && (scrollMap[viewKey] || 0) > 150) {
+        if (y === 0 && maxScroll < 50 && prevEntry && prevEntry.y > 120) {
             return;
         }
 
-        scrollMap[viewKey] = Math.max(0, y);
+        const pct = maxScroll > 0 ? Math.min(1, Math.max(0, y / maxScroll)) : 0;
+        const anchor = (isReadingCardView(viewKey) && y > 0)
+            ? findBestAnchor(container)
+            : { anchorText: '', anchorOffset: 0 };
+
+        scrollMap[viewKey] = {
+            y: Math.max(0, y),
+            pct: Number(pct.toFixed(4)),
+            width: window.innerWidth || 0,
+            anchorText: anchor.anchorText,
+            anchorOffset: anchor.anchorOffset,
+            ts: now
+        };
         persistMap();
+        updateProgressBar(container, viewKey);
     }
 
     function saveCurrentScroll(force) {
@@ -142,7 +440,6 @@
         lockedView = prevView;
         lockedUntil = Date.now() + 280;
 
-        // גיבוי לפונקציות ישנות שקוראות ל-saveCurrentScroll() אבל מסתיימות ב-window.scrollTo(0, 0)
         if (pendingAutoRestoreTimer) clearTimeout(pendingAutoRestoreTimer);
         pendingAutoRestoreTimer = setTimeout(function () {
             pendingAutoRestoreTimer = null;
@@ -163,16 +460,20 @@
 
         const viewKey = explicitViewKey || getViewKey();
         lastObservedView = viewKey;
-        const targetY = Number(scrollMap[viewKey]) || 0;
+        const saved = normalizeEntry(scrollMap[viewKey]);
+        const container = getScrollContainer();
 
-        if (targetY <= 0) {
-            setScrollTop(getScrollContainer(), 0);
+        if (!saved || saved.y <= 0) {
+            setScrollTop(container, 0);
+            hideResumeToast();
+            updateProgressBar(container, viewKey);
             return;
         }
 
         isRestoring = true;
         const timers = [];
         let cleaned = false;
+        let toastShown = false;
 
         const finish = function () {
             if (cleaned) return;
@@ -184,14 +485,24 @@
             window.removeEventListener('keydown', onUserKey, true);
             isRestoring = false;
             activeRestoreCleanup = null;
+            updateProgressBar(getScrollContainer(), viewKey);
         };
 
         const apply = function () {
             if (cleaned) return;
-            const container = getScrollContainer();
-            setScrollTop(container, targetY);
-            const currentY = getScrollTop(container);
-            const maxY = getMaxScrollTop(container);
+            const activeContainer = getScrollContainer();
+            const targetY = resolveTargetY(activeContainer, saved);
+            setScrollTop(activeContainer, targetY);
+
+            const currentY = getScrollTop(activeContainer);
+            const maxY = getMaxScrollTop(activeContainer);
+            updateProgressBar(activeContainer, viewKey);
+
+            if (!toastShown && maxY >= 120 && targetY >= 120) {
+                toastShown = true;
+                showResumeToast(viewKey, saved, activeContainer);
+            }
+
             if (Math.abs(currentY - targetY) <= 5 && maxY >= targetY - 5 && !hasPendingImages()) {
                 finish();
             }
@@ -228,10 +539,20 @@
 
     function forceScrollTop() {
         cancelActiveRestore();
+        hideResumeToast();
         const viewKey = getViewKey();
-        scrollMap[viewKey] = 0;
+        const container = getScrollContainer();
+        scrollMap[viewKey] = {
+            y: 0,
+            pct: 0,
+            width: window.innerWidth || 0,
+            anchorText: '',
+            anchorOffset: 0,
+            ts: Date.now()
+        };
         persistMap();
-        setScrollTop(getScrollContainer(), 0);
+        setScrollTop(container, 0);
+        updateProgressBar(container, viewKey);
     }
 
     function resetViewScroll(viewKey) {
@@ -243,12 +564,27 @@
     function clearAllSavedScrolls() {
         scrollMap = {};
         persistMap();
+        hideResumeToast();
+        updateProgressBar();
     }
 
-    // שמירה שוטפת תוך כדי גלילה (ב-window או בקונטיינר פנימי)
+    function getViewReadingProgress(viewKey) {
+        const entry = normalizeEntry(scrollMap[viewKey]);
+        if (!entry || entry.y <= 0) return null;
+        return {
+            y: entry.y,
+            pct: Math.round(entry.pct * 100),
+            ts: entry.ts
+        };
+    }
+
+    // שמירה ועדכון פס התקדמות תוך כדי גלילה
     document.addEventListener('scroll', function () {
-        if (isRestoring) return;
+        const container = getScrollContainer();
         const viewKey = getViewKey();
+        updateProgressBar(container, viewKey);
+
+        if (isRestoring) return;
         if (Date.now() < lockedUntil && viewKey === lockedView) return;
 
         if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
@@ -257,8 +593,10 @@
         }, 120);
     }, { passive: true, capture: true });
 
-    // לכידת המיקום רגע לפני לחיצה על ניווט / כרטיסייה / כפתור חזרה (גם לדפים שלא קוראים ל-saveCurrentScroll)
+    // לכידת המיקום רגע לפני לחיצה על ניווט / כרטיסייה / כפתור חזרה
     document.addEventListener('click', function (e) {
+        if (e.target.closest('#uv-resume-toast')) return;
+
         const interactive = e.target.closest('.menu-item, .topic-card, button, a, [onclick]');
         if (!interactive) return;
 
@@ -283,9 +621,11 @@
         }, 90);
     }, true);
 
-    // שמירה לפני רענון או סגירת טאב
-    window.addEventListener('pagehide', function () {
-        saveScrollNow(true);
+    // שמירה אמינה ברענון, מעבר טאב או סגירת דפדפן (כולל מובייל)
+    window.addEventListener('pagehide', function () { saveScrollNow(true); });
+    window.addEventListener('beforeunload', function () { saveScrollNow(true); });
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') saveScrollNow(true);
     });
 
     // זיהוי החלפת דף אוטומטית דרך שינויים ב-DOM
@@ -325,4 +665,5 @@
     window.forceScrollTop = forceScrollTop;
     window.resetViewScroll = resetViewScroll;
     window.clearAllSavedScrolls = clearAllSavedScrolls;
+    window.getViewReadingProgress = getViewReadingProgress;
 })();
