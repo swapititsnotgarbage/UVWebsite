@@ -396,7 +396,7 @@
         const viewKey = getViewKey();
         const now = Date.now();
 
-        if (!force && (isRestoring || (now < lockedUntil && viewKey === lockedView))) {
+        if (!force && (isRestoring || (now < lockedUntil && viewKey === lockedView) || (lastObservedView && viewKey !== lastObservedView))) {
             return;
         }
 
@@ -428,6 +428,7 @@
     }
 
     function saveCurrentScroll(force) {
+        if (saveDebounceTimer) { clearTimeout(saveDebounceTimer); saveDebounceTimer = null; }
         const prevView = getViewKey();
         if (isRestoring) {
             cancelActiveRestore();
@@ -452,6 +453,7 @@
     }
 
     function restoreCurrentScroll(explicitViewKey) {
+        if (saveDebounceTimer) { clearTimeout(saveDebounceTimer); saveDebounceTimer = null; }
         if (pendingAutoRestoreTimer) {
             clearTimeout(pendingAutoRestoreTimer);
             pendingAutoRestoreTimer = null;
@@ -538,6 +540,8 @@
     }
 
     function forceScrollTop() {
+        if (saveDebounceTimer) { clearTimeout(saveDebounceTimer); saveDebounceTimer = null; }
+        lastObservedView = getViewKey();
         cancelActiveRestore();
         hideResumeToast();
         const viewKey = getViewKey();
@@ -599,6 +603,7 @@
 
         const interactive = e.target.closest('.menu-item, .topic-card, button, a, [onclick]');
         if (!interactive) return;
+        if (saveDebounceTimer) { clearTimeout(saveDebounceTimer); saveDebounceTimer = null; }
 
         if (isRestoring) {
             cancelActiveRestore();
